@@ -58,7 +58,7 @@ jobs:
           - { platform: linux, arch: x64, runner: ubuntu-24.04 }
           - { platform: linux, arch: arm64, runner: ubuntu-24.04-arm }
           - { platform: windows, arch: x64, runner: windows-2022 }
-          - { platform: macos, arch: universal, runner: macos-15 }
+          - { platform: macos, arch: universal, runner: macos-latest }
     runs-on: ${{ matrix.runner == 'macos-15' && needs.pick-runner.outputs.macos || matrix.runner }}
     defaults:
       run:
