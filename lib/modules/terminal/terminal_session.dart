@@ -189,6 +189,43 @@ class TerminalSession extends WorkspaceTab {
     if (sel == null) return null;
     final t = terminal.buffer.getText(sel);
     return t.isEmpty ? null : t;
+  } // <-- selectedText() 在这里结束[cite: 5]
+
+  CellOffset? _markStart;
+
+  CellOffset? get markStart => _markStart;
+
+  void toggleMarkStart([CellOffset? offset]) {
+    if (_markStart != null && offset == null) {
+      _markStart = null;
+      notifyListeners();
+      return;
+    }
+    _markStart = offset ??
+        CellOffset(
+          terminal.buffer.cursorX,
+          terminal.buffer.absoluteCursorY,
+        );
+    notifyListeners();
+  }
+
+  void clearMarkStart() {
+    if (_markStart == null) return;
+    _markStart = null;
+    notifyListeners();
+  }
+
+  String? selectFromMarkTo(CellOffset end) {
+    final start = _markStart;
+    if (start == null) return null;
+
+    final forward =
+        start.y < end.y || (start.y == end.y && start.x <= end.x);
+    final base = forward ? start : end;
+    final extent = forward ? end : start;
+
+    controller.selection = CellRange(base, extent);
+    return selectedText();
   }
 
   /// 终端最近 [lines] 行文本（供 AI 作为上下文）
