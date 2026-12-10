@@ -199,7 +199,6 @@ jobs:
           python3 tools/release/prepare.py macos
           # python3 tools/release/macos_signing.py sign-dmg
       - name: Clean up macOS signing credentials
-        if: always() && runner.os == 'macOS'
         if: false
         run: python3 tools/release/macos_signing.py cleanup
       # 原生库编译后实际解码 H.264（P-11）：硬件可用时走平台硬件解码，否则软件解码，两者都要颜色正确
