@@ -114,3 +114,136 @@ class _TerminalPaneState extends State<TerminalPane> {
       widget.session.controller.addListener(_onSelectionChanged);
     }
   }
+
+  @override
+  void dispose() {
+    s.controller.removeListener(_onSelectionChanged);
+    _nav?.removeListener(_onVisibilityChanged);
+    _workspace?.removeListener(_onVisibilityChanged);
+    _copyDebounce?.cancel();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  /// “选中即复制”设置开启时，选区稳定后自动复制
+  void _onSelectionChanged() {
+    if (!context.read<SettingsController>().copyOnSelect) return;
+    _copyDebounce?.cancel();
+    _copyDebounce = Timer(const Duration(milliseconds: 400), () {
+      final t = s.selectedText();
+      if (t != null) Clipboard.setData(ClipboardData(text: t));
+    });
+  }
+
+  /// 复制选区
+  bool _copy() {
+    final t = s.selectedText();
+    if (t == null) return false;
+    Clipboard.setData(ClipboardData(text: t));
+    s.controller.clearSelection();
+    UiUtils.toast(context.tr('common.copied'));
+    return true;
+  }
+
+  /// 粘贴：剪贴板为文件时上传，为文本时输入
+  Future<void> _paste() async {
+    List<String> files = const [];
+    try {
+      files = await Pasteboard.files();
+    } catch (_) {}
+    if (!mounted) return;
+    if (files.isNotEmpty) {
+      await UploadHelper.upload(context, s, files);
+      return;
+    }
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text != null && text.isNotEmpty) s.pasteText(text);
+  }
+
+  /// 右键菜单：复制、粘贴及恢复后续输出的文字格式。
+  Future<void> _contextMenu(Offset pos) async {
+    // 先记下选区，避免弹出菜单期间选区变化
+    final selected = s.selectedText();
+    List<String> files = const [];
+    var hasText = false;
+    try {
+      files = await Pasteboard.files();
+    } catch (_) {}
+    try {
+      hasText = await Clipboard.hasStrings();
+    } catch (_) {}
+    if (!mounted) return;
+    final connected = s.state == SessionState.connected;
+    final r = await AppMenu.showAt<String>(context, pos, [
+      AppMenuItem(
+        value: 'copy',
+        label: context.tr('common.copy'),
+        shortcut: _isApple ? '⌘C' : 'Ctrl+Shift+C',
+        enabled: selected != null,
+      ),
+      AppMenuItem(
+        value: 'paste',
+        label: files.isNotEmpty
+            ? context.tr('terminal.menu.paste_upload', {'count': files.length})
+            : context.tr('terminal.menu.paste'),
+        shortcut: _isApple ? '⌘V' : 'Ctrl+Shift+V',
+        enabled: connected && (files.isNotEmpty || hasText),
+      ),
+      const AppMenuDivider(),
+      AppMenuItem(
+        value: 'reset_text_style',
+        label: context.tr('terminal.reset_text_style'),
+        icon: Icons.settings_backup_restore,
+        description: context.tr('terminal.reset_text_style.desc'),
+      ),
+    ]);
+    if (!mounted) return;
+    switch (r) {
+      case 'copy':
+        Clipboard.setData(ClipboardData(text: selected!));
+        s.controller.clearSelection();
+        UiUtils.toast(context.tr('common.copied'));
+      case 'paste':
+        await _paste();
+      case 'reset_text_style':
+        s.resetTextStyle();
+    }
+    _focus.requestFocus();
+  }
+
+  /// 拦截粘贴快捷键（macOS: Cmd+V，其他: Ctrl+Shift+V / Shift+Insert）
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    final k = HardwareKeyboard.instance;
+    final isPaste = _isApple
+        ? (k.isMetaPressed && e.logicalKey == LogicalKeyboardKey.keyV)
+        : ((k.isControlPressed && k.isShiftPressed && e.logicalKey == LogicalKeyboardKey.keyV) ||
+              (k.isShiftPressed && e.logicalKey == LogicalKeyboardKey.insert));
+    if (isPaste) {
+      _paste();
+      return KeyEventResult.handled;
+    }
+    final isCopy = !_isApple && k.isControlPressed && e.logicalKey == LogicalKeyboardKey.insert;
+    if (isCopy && _copy()) return KeyEventResult.handled;
+    return KeyEventResult.ignored;
+  }
+
+  Map<ShortcutActivator, Intent> get _shortcuts => _isApple
+      ? {
+          const SingleActivator(LogicalKeyboardKey.keyC, meta: true): CopySelectionTextIntent.copy,
+          const SingleActivator(LogicalKeyboardKey.keyA, meta: true): const SelectAllTextIntent(
+            SelectionChangedCause.keyboard,
+          ),
+        }
+      : {
+          const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): CopySelectionTextIntent.copy,
+          const SingleActivator(LogicalKeyboardKey.keyA, control: true, shift: true): const SelectAllTextIntent(
+            SelectionChangedCause.keyboard,
+          ),
+        };
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsController>();
+    final theme = TerminalThemesX.byId(settings.terminalTheme, Theme.of(context).brightness
