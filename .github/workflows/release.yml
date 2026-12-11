@@ -244,7 +244,6 @@ jobs:
             build/native/*/libremlark_*.*
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Upload packages
-        if: github.event_name != 'workflow_dispatch' || !inputs.build_only
         uses: actions/upload-artifact@v4
         with:
           name: packages-${{ matrix.platform }}-${{ matrix.arch }}
