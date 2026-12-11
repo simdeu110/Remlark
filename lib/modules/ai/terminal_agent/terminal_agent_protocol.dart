@@ -61,12 +61,12 @@ How it works:
 
   /// 用户提问：附上终端当前屏幕，让 Agent 了解提示符与当前目录
   static String userPrompt(String text, String screen) =>
-      screen.trim().isEmpty ? text : '$text\n\n[Current terminal screen]\n```text\n${screen.trimRight()}\n```';
+      screen.trim().isEmpty ? text : '\$text\n\n[Current terminal screen]\n```text\n${screen.trimRight()}\n```';
 
   /// 执行或等待后交给 Agent 的终端输出
   static String observation(String output, {required bool afterWait}) {
     final body = output.trim().isEmpty ? '(no new output)' : output.trimRight();
-    return '[Terminal output ${afterWait ? 'since the last report' : 'since the command was entered'}]\n'
+    return '[Terminal output \${afterWait ? 'since the last report' : 'since the command was entered'}]\n'
         '```text\n$body\n```\n'
         'Reply with the next JSON action (run / wait / answer).';
   }
@@ -82,15 +82,15 @@ How it works:
   static TerminalAction parse(String reply) {
     final j = _findJson(reply);
     if (j == null) return TerminalAction(TerminalActionType.answer, message: reply.trim());
-    final message = '${j['message'] ?? ''}'.trim();
-    switch ('${j['action']}'.toLowerCase()) {
+    final message = '\${j['message'] ?? ''}'.trim();
+    switch ('\${j['action']}'.toLowerCase()) {
       case 'run':
-        final cmd = '${j['command'] ?? ''}'.trim();
+        final cmd = '\${j['command'] ?? ''}'.trim();
         if (cmd.isEmpty) return TerminalAction(TerminalActionType.answer, message: message);
         return TerminalAction(TerminalActionType.run, command: cmd, message: message);
       case 'wait':
         final s = j['seconds'];
-        final secs = (s is num ? s.toInt() : int.tryParse('$s') ?? 10).clamp(minWait, maxWait);
+        final secs = (s is num ? s.toInt() : int.tryParse('\$s') ?? 10).clamp(minWait, maxWait);
         return TerminalAction(TerminalActionType.wait, seconds: secs, message: message);
       default:
         return TerminalAction(TerminalActionType.answer, message: message.isEmpty ? reply.trim() : message);
@@ -104,12 +104,29 @@ How it works:
       if (s.contains('{') && s.lastIndexOf('}') > s.indexOf('{')) s.substring(s.indexOf('{'), s.lastIndexOf('}') + 1),
     ];
     for (final c in candidates) {
-      try {
-        final v = jsonDecode(c.trim());
-        if (v is Map<String, dynamic> && v['action'] != null) return v;
-      } catch (_) {
-        // 不是合法 JSON，尝试下一个
+      final trimmed = c.trim();
+      final decoded = _tryDecodeActionMap(trimmed);
+      if (decoded != null) return decoded;
+
+      // 容错：轻量模型有时会在结尾 "}" 前多吐一个多余的引号，例如 ...,"message":""}"}
+      final repaired = trimmed.replaceFirstMapped(
+        RegExp(r'("\s*)\"(\s*\})$'),
+        (m) => '${m.group(1)}${m.group(2)}',
+      );
+      if (repaired != trimmed) {
+        final fixedDecoded = _tryDecodeActionMap(repaired);
+        if (fixedDecoded != null) return fixedDecoded;
       }
+    }
+    return null;
+  }
+
+  static Map<String, dynamic>? _tryDecodeActionMap(String raw) {
+    try {
+      final v = jsonDecode(raw);
+      if (v is Map<String, dynamic> && v['action'] != null) return v;
+    } catch (_) {
+      // 非合法 JSON
     }
     return null;
   }
