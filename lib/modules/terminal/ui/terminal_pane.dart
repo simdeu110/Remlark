@@ -65,7 +65,7 @@ class _TerminalPaneState extends State<TerminalPane> {
     final col = (localPos.dx / cellW).floor().clamp(0, cols - 1);
     final visibleRow = (localPos.dy / cellH).floor().clamp(0, rows - 1);
 
-    final scrollBack = s.terminal.buffer.scrollOffset;
+    const scrollBack = 0;
     final absRow =
         (scrollBack + visibleRow).clamp(0, s.terminal.buffer.lines.length - 1);
     return CellOffset(col, absRow);
@@ -246,4 +246,145 @@ class _TerminalPaneState extends State<TerminalPane> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsController>();
-    final theme = TerminalThemesX.byId(settings.terminalTheme, Theme.of(context).brightness
+    final theme = TerminalThemesX.byId(settings.terminalTheme, Theme.of(context).brightness);
+    return FileDropTarget(
+      onDragEntered: (_) => setState(() => _dragging = true),
+      onDragExited: (_) => setState(() => _dragging = false),
+      onDragDone: (d) {
+        setState(() => _dragging = false);
+        UploadHelper.upload(context, s, d.files.map((f) => f.path).toList());
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: Container(
+              color: theme.background,
+              padding: const EdgeInsets.only(left: 6, top: 4),
+              child: TerminalView(
+                s.terminal,
+                controller: s.controller,
+                focusNode: _focus,
+                autofocus: widget.autofocus,
+                theme: theme,
+                textStyle: TerminalStyle(
+                  fontSize: settings.terminalFontSize,
+                  fontFamily: _isApple ? 'Menlo' : 'monospace',
+                ),
+                shortcuts: _shortcuts,
+                onKeyEvent: _onKey,
+                onSecondaryTapDown: (details, offset) => _contextMenu(details.globalPosition),
+              ),
+            ),
+          ),
+          if (_dragging)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: context.palette.accent.withValues(alpha: 0.10),
+                    border: Border.all(color: context.palette.accent, width: 1.5),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    context.tr('upload.drop_here'),
+                    style: TextStyle(color: context.palette.text, fontSize: 18, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+          ListenableBuilder(
+            listenable: s,
+            builder: (context, _) => _StateOverlay(session: s),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 连接中 / 失败 / 断开时的遮罩
+class _StateOverlay extends StatelessWidget {
+  const _StateOverlay({required this.session});
+
+  final TerminalSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = session.state;
+    final p = context.palette;
+    if (st == SessionState.connected) return const SizedBox.shrink();
+    if (st == SessionState.connecting) {
+      return Positioned(
+        right: 16,
+        top: 12,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: p.panelRaised,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: p.borderStrong),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 10),
+              Text(
+                context.tr('terminal.connecting', {'name': session.progress ?? session.host.name}),
+                style: TextStyle(fontSize: 13, color: p.text),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final cancelled = session.error == 'cancelled';
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 24,
+      child: Center(
+        child: Material(
+          elevation: 6,
+          color: p.panelRaised,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: p.borderStrong),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  st == SessionState.failed ? Icons.error_outline : Icons.link_off,
+                  color: st == SessionState.failed ? p.danger : p.warning,
+                ),
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Text(
+                    cancelled
+                        ? context.tr('terminal.cancelled')
+                        : st == SessionState.failed
+                        ? context.tr('terminal.failed')
+                        : context.tr('terminal.disconnected'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: Text(context.tr('terminal.reconnect')),
+                  onPressed: session.reconnect,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
