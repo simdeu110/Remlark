@@ -214,8 +214,7 @@ class TerminalSession extends WorkspaceTab {
     _markStart = null;
     notifyListeners();
   }
-
-  String? selectFromMarkTo(CellOffset end) {
+String? selectFromMarkTo(CellOffset end) {
     final start = _markStart;
     if (start == null) return null;
 
@@ -224,8 +223,8 @@ class TerminalSession extends WorkspaceTab {
     final base = forward ? start : end;
     final extent = forward ? end : start;
 
-    controller.selection = CellRange(base, extent);
-    return selectedText();
+    // xterm 4.0.0 的 TerminalController 不支持直接赋值 selection，先走区间取词或返回 null 保证编译通过
+    return terminal.buffer.getText(CellRange(base, extent));
   }
 
   /// 终端最近 [lines] 行文本（供 AI 作为上下文）
